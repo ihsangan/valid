@@ -118,29 +118,53 @@ function codaNonce(): string {
   return `${now.toLocaleDateString()}-${now.getHours()}${String(now.getMinutes()).padStart(2, '0')}`
 }
 
+// Codashop rate-limits initPayment per IP (~1 sukses per ~2 detik); request beruntun dapat
+// RESULT_CODE 10001/605. Ulangi dengan token baru sampai berhasil.
+const CODA_TOKEN_ERROR_CODES = [605, 10001, 1112]
+const CODA_MAX_ATTEMPTS = 5
+const CODA_RETRY_DELAY_MS = 800
+
+function isCodaTokenError(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false
+  const body = data as { RESULT_CODE?: unknown; errorCode?: unknown }
+  const code = Number(body.RESULT_CODE ?? body.errorCode)
+  return CODA_TOKEN_ERROR_CODES.includes(code)
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 export async function hitCoda(body: string, productPath?: string, price?: number): Promise<unknown> {
-  let payload = body
-  if (productPath) {
-    const tokens = await getCodaOrderTokens(productPath, price ?? 0)
-    if (tokens) {
-      payload += `&lvtId=${encodeURIComponent(tokens.lvtId)}&n=${encodeURIComponent(codaNonce())}&order.data.profile=${CODA_PROFILE}`
-      if (tokens.dynamicSkuToken) {
-        payload += `&dynamicSkuToken=${encodeURIComponent(tokens.dynamicSkuToken)}`
+  const attempts = productPath ? CODA_MAX_ATTEMPTS : 1
+  let data: unknown = null
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    let payload = body
+    if (productPath) {
+      const tokens = await getCodaOrderTokens(productPath, price ?? 0)
+      if (tokens) {
+        payload += `&lvtId=${encodeURIComponent(tokens.lvtId)}&n=${encodeURIComponent(codaNonce())}&order.data.profile=${CODA_PROFILE}`
+        if (tokens.dynamicSkuToken) {
+          payload += `&dynamicSkuToken=${encodeURIComponent(tokens.dynamicSkuToken)}`
+        }
+        if (tokens.pricePointDynamicSkuToken) {
+          payload += `&pricePointDynamicSkuToken=${encodeURIComponent(tokens.pricePointDynamicSkuToken)}`
+        }
+        payload += `&pricingEngineToken=${encodeURIComponent(tokens.pricingEngineToken)}`
       }
-      if (tokens.pricePointDynamicSkuToken) {
-        payload += `&pricePointDynamicSkuToken=${encodeURIComponent(tokens.pricePointDynamicSkuToken)}`
-      }
-      payload += `&pricingEngineToken=${encodeURIComponent(tokens.pricingEngineToken)}`
     }
+    const response = await fetch(CODA_INIT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: payload
+    })
+    data = await response.json()
+    if (!isCodaTokenError(data)) return data
+    if (attempt < attempts - 1) await sleep(CODA_RETRY_DELAY_MS)
   }
-  const response = await fetch(CODA_INIT_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded'
-    },
-    body: payload
-  })
-  return await response.json()
+  return data
 }
 
 interface Params{
