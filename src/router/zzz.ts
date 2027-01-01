@@ -28,7 +28,7 @@ export default async function zzz(id: number): Promise<Result> {
       }
   }
   const body = `voucherPricePoint.id=946399&voucherPricePoint.price=16000&voucherPricePoint.variablePrice=0&user.userId=${id}&user.zoneId=${sv}&voucherTypeName=ZENLESS_ZONE_ZERO&shopLang=id_ID`
-  const data = await hitCoda(body)
+  const data = await hitCoda(body, '/id/zenless-zone-zero', 16000)
   return {
     success: true,
     game: 'Zenless Zone Zero',

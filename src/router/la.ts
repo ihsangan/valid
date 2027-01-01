@@ -96,7 +96,7 @@ export default async function la(id: number, zone: string): Promise<Result> {
       }
   }
   const body = `voucherPricePoint.id=45713&voucherPricePoint.price=15000&voucherPricePoint.variablePrice=0&user.userId=${id}&user.zoneId=${sv}&voucherTypeName=NETEASE_LIFEAFTER&shopLang=id_ID`
-  const data = await hitCoda(body)
+  const data = await hitCoda(body, '/id/lifeafter', 15000)
   return {
     success: true,
     game: 'LifeAfter',
