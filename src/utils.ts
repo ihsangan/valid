@@ -43,15 +43,128 @@ export function getParams(inputUrl: string): Params {
   return params
 }
 
-export async function hitCoda(body: string): Promise<unknown> {
-  const response = await fetch('https://order-sg.codashop.com/initPayment.action', {
+const CODA_SHOP_API = 'https://shopapi.codashop.com'
+const CODA_INIT_URL = 'https://order-sg.codashop.com/initPayment.action'
+// Empty buyer profile blob, required by initPayment.action (same value the Codashop web client sends).
+const CODA_PROFILE = 'eyJuYW1lIjoiIiwiZGF0ZW9mYmlydGgiOiIiLCJpZF9ubyI6IiJ9'
+
+interface CodaOrderTokens {
+  lvtId: string
+  dynamicSkuToken?: string
+  pricePointDynamicSkuToken?: string
+  pricingEngineToken: string
+}
+
+async function codaPost(url: string, body: unknown): Promise<any> {
+  const response = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded'
-    },
-    body
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
   })
+  if (!response.ok) throw new Error(`Codashop API error ${response.status}`)
   return await response.json()
+}
+
+// Cari pasangan skuId + paymentChannelId yang harganya cocok (default ke channel 227 / GoPay).
+function pickPricePoint(page: any, price: number): { skuId: string; paymentChannelId: string } | null {
+  let fallback: { skuId: string; paymentChannelId: string } | null = null
+  let matched: { skuId: string; paymentChannelId: string } | null = null
+  for (const sku of page?.skus ?? []) {
+    const prices = sku?.pricing?.paymentChannelPrices ?? {}
+    for (const [channelId, entry] of Object.entries(prices)) {
+      const point = entry as any
+      if (!point?.isEnabled) continue
+      const candidate = { skuId: String(sku.Id), paymentChannelId: channelId }
+      if (!fallback) fallback = candidate
+      if (Number(point.price) === Number(price)) {
+        if (channelId === '227') return candidate
+        if (!matched) matched = candidate
+      }
+    }
+  }
+  return matched ?? fallback
+}
+
+export async function getCodaOrderTokens(productPath: string, price: number): Promise<CodaOrderTokens | null> {
+  try {
+    const page = await codaPost(`${CODA_SHOP_API}/productPage`, {
+      productPath,
+      locale: 'id-id',
+      whitelabelId: 0
+    })
+    const point = pickPricePoint(page, price)
+    if (!point) return null
+    const tokenData = await codaPost(`${CODA_SHOP_API}/productPage/createOrderToken`, {
+      pageLockToken: page.pageLockToken,
+      productPath,
+      skuId: point.skuId,
+      paymentChannelId: Number(point.paymentChannelId),
+      whitelabelId: 0
+    })
+    if (!tokenData?.pricingEngineToken) return null
+    return {
+      lvtId: String(page?.productInfo?.id ?? ''),
+      dynamicSkuToken: tokenData.dynamicSkuToken || undefined,
+      pricePointDynamicSkuToken: tokenData.pricePointToken || undefined,
+      pricingEngineToken: tokenData.pricingEngineToken
+    }
+  } catch (error) {
+    return null
+  }
+}
+
+function codaNonce(): string {
+  const now = new Date()
+  return `${now.toLocaleDateString()}-${now.getHours()}${String(now.getMinutes()).padStart(2, '0')}`
+}
+
+// Codashop rate-limits initPayment per IP (~1 sukses per ~2 detik); request beruntun dapat
+// RESULT_CODE 10001/605. Ulangi dengan token baru sampai berhasil.
+const CODA_TOKEN_ERROR_CODES = [605, 10001, 1112]
+const CODA_MAX_ATTEMPTS = 5
+const CODA_RETRY_DELAY_MS = 800
+
+function isCodaTokenError(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false
+  const body = data as { RESULT_CODE?: unknown; errorCode?: unknown }
+  const code = Number(body.RESULT_CODE ?? body.errorCode)
+  return CODA_TOKEN_ERROR_CODES.includes(code)
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+export async function hitCoda(body: string, productPath?: string, price?: number): Promise<unknown> {
+  const attempts = productPath ? CODA_MAX_ATTEMPTS : 1
+  let data: unknown = null
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    let payload = body
+    if (productPath) {
+      const tokens = await getCodaOrderTokens(productPath, price ?? 0)
+      if (tokens) {
+        payload += `&lvtId=${encodeURIComponent(tokens.lvtId)}&n=${encodeURIComponent(codaNonce())}&order.data.profile=${CODA_PROFILE}`
+        if (tokens.dynamicSkuToken) {
+          payload += `&dynamicSkuToken=${encodeURIComponent(tokens.dynamicSkuToken)}`
+        }
+        if (tokens.pricePointDynamicSkuToken) {
+          payload += `&pricePointDynamicSkuToken=${encodeURIComponent(tokens.pricePointDynamicSkuToken)}`
+        }
+        payload += `&pricingEngineToken=${encodeURIComponent(tokens.pricingEngineToken)}`
+      }
+    }
+    const response = await fetch(CODA_INIT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: payload
+    })
+    data = await response.json()
+    if (!isCodaTokenError(data)) return data
+    if (attempt < attempts - 1) await sleep(CODA_RETRY_DELAY_MS)
+  }
+  return data
 }
 
 interface Params{

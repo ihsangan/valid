@@ -14,7 +14,7 @@ export default async function callAPI(url: string): Promise<Result> {
     switch (true) {
       case path.includes('/aov'):
         return await router.aov(Number(id))
-      case path.includes('/codm'):
+      case path.includes('/cod'):
         return await router.codm(Number(id))
       case path.includes('/ff'):
         return await router.ff(Number(id))

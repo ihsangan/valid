@@ -28,7 +28,7 @@ export default async function hsr(id: number): Promise<Result> {
       }
   }
   const body = `voucherPricePoint.id=855316&voucherPricePoint.price=16000&voucherPricePoint.variablePrice=0&user.userId=${id}&user.zoneId=${sv}&voucherTypeName=HONKAI_STAR_RAIL&shopLang=id_ID`
-  const data = await hitCoda(body)
+  const data = await hitCoda(body, '/id/honkai-star-rail', 16000)
   if (data.confirmationFields.username) {
     return {
       success: true,
