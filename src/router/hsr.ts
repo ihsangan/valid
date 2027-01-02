@@ -1,4 +1,4 @@
-import { hitCoda, Result } from '../utils'
+import { hitCodaGlobal, Result } from '../utils'
 
 export default async function hsr(id: number): Promise<Result> {
   let sn
@@ -27,8 +27,7 @@ export default async function hsr(id: number): Promise<Result> {
         message: 'Not found',
       }
   }
-  const body = `voucherPricePoint.id=855316&voucherPricePoint.price=16000&voucherPricePoint.variablePrice=0&user.userId=${id}&user.zoneId=${sv}&voucherTypeName=HONKAI_STAR_RAIL&shopLang=id_ID`
-  const data = await hitCoda(body, '/id/honkai-star-rail', 16000)
+  const data = await hitCodaGlobal(id, sv, '/us/honkai-star-rail', 0.99)
   if (data.confirmationFields.username) {
     return {
       success: true,

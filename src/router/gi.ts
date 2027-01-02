@@ -1,4 +1,4 @@
-import { hitCoda, Result } from '../utils'
+import { hitCodaGlobal, Result } from '../utils'
 
 export default async function gi(id: number): Promise<Result> {
   let sn
@@ -28,8 +28,7 @@ export default async function gi(id: number): Promise<Result> {
         }
     }
   }
-  const body = `voucherPricePoint.id=116054&voucherPricePoint.price=16500&voucherPricePoint.variablePrice=0&user.userId=${id}&user.zoneId=${sv}&voucherTypeName=GENSHIN_IMPACT&shopLang=id_ID`
-  const data = await hitCoda(body, '/id/genshin-impact', 16500)
+  const data = await hitCodaGlobal(id, sv, '/us/genshin-impact', 0.99)
   if (data.confirmationFields.username) {
     return {
       success: true,

@@ -1,4 +1,4 @@
-import { hitCoda, Result } from '../utils'
+import { hitCodaGlobal, Result } from '../utils'
 
 export default async function zzz(id: number): Promise<Result> {
   let sn
@@ -27,8 +27,7 @@ export default async function zzz(id: number): Promise<Result> {
         message: 'Bad request'
       }
   }
-  const body = `voucherPricePoint.id=946399&voucherPricePoint.price=16000&voucherPricePoint.variablePrice=0&user.userId=${id}&user.zoneId=${sv}&voucherTypeName=ZENLESS_ZONE_ZERO&shopLang=id_ID`
-  const data = await hitCoda(body, '/id/zenless-zone-zero', 16000)
+  const data = await hitCodaGlobal(id, sv, '/us/zenless-zone-zero', 0.99)
   return {
     success: true,
     game: 'Zenless Zone Zero',
