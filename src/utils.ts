@@ -183,8 +183,8 @@ export async function hitCoda(body: string, productPath?: string, price?: number
 // jadi pakai store US (locale en-us, productPath /us/..). initPayment ke order-us dulu,
 // kalau gagal ulangi body yang sama ke order-sg.
 const CODA_GLOBAL_INIT_URLS = [
-  'https://order-us.codashop.com/initPayment.action',
-  'https://order-sg.codashop.com/initPayment.action'
+  'https://order-sg.codashop.com/initPayment.action',
+  'https://order-us.codashop.com/initPayment.action'
 ]
 
 export async function hitCodaGlobal(uid: number | string, zone: string, productPath: string, price = 0.99): Promise<any> {
