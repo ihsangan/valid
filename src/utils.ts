@@ -65,19 +65,31 @@ async function codaPost(url: string, body: unknown): Promise<any> {
   return await response.json()
 }
 
+interface CodaPricePoint {
+  skuId: string
+  paymentChannelId: string
+  pricePointId: string
+  price: number
+}
+
 // Cari pasangan skuId + paymentChannelId yang harganya cocok (default ke channel 227 / GoPay).
-function pickPricePoint(page: any, price: number): { skuId: string; paymentChannelId: string } | null {
-  let fallback: { skuId: string; paymentChannelId: string } | null = null
-  let matched: { skuId: string; paymentChannelId: string } | null = null
+function pickPricePoint(page: any, price: number, preferChannel = '227'): CodaPricePoint | null {
+  let fallback: CodaPricePoint | null = null
+  let matched: CodaPricePoint | null = null
   for (const sku of page?.skus ?? []) {
     const prices = sku?.pricing?.paymentChannelPrices ?? {}
     for (const [channelId, entry] of Object.entries(prices)) {
       const point = entry as any
       if (!point?.isEnabled) continue
-      const candidate = { skuId: String(sku.Id), paymentChannelId: channelId }
+      const candidate: CodaPricePoint = {
+        skuId: String(sku.Id),
+        paymentChannelId: channelId,
+        pricePointId: String(point.id ?? ''),
+        price: Number(point.price)
+      }
       if (!fallback) fallback = candidate
       if (Number(point.price) === Number(price)) {
-        if (channelId === '227') return candidate
+        if (channelId === preferChannel) return candidate
         if (!matched) matched = candidate
       }
     }
@@ -163,6 +175,71 @@ export async function hitCoda(body: string, productPath?: string, price?: number
     data = await response.json()
     if (!isCodaTokenError(data)) return data
     if (attempt < attempts - 1) await sleep(CODA_RETRY_DELAY_MS)
+  }
+  return data
+}
+
+// Hoyoverse (Genshin/HSR/ZZZ): store ID menolak UID luar ID (errorCode -216 crossborder),
+// jadi pakai store US (locale en-us, productPath /us/..). initPayment ke order-us dulu,
+// kalau gagal ulangi body yang sama ke order-sg.
+const CODA_GLOBAL_INIT_URLS = [
+  'https://order-sg.codashop.com/initPayment.action',
+  'https://order-us.codashop.com/initPayment.action'
+]
+
+export async function hitCodaGlobal(uid: number | string, zone: string, productPath: string, price = 0.99): Promise<any> {
+  let data: any = null
+  for (let attempt = 0; attempt < CODA_MAX_ATTEMPTS; attempt++) {
+    try {
+      const page = await codaPost(`${CODA_SHOP_API}/productPage`, {
+        productPath,
+        locale: 'en-us',
+        whitelabelId: 0
+      })
+      const point = pickPricePoint(page, price, '1006')
+      if (!point) return null
+      const tokenData = await codaPost(`${CODA_SHOP_API}/productPage/createOrderToken`, {
+        pageLockToken: page.pageLockToken,
+        productPath,
+        skuId: point.skuId,
+        paymentChannelId: Number(point.paymentChannelId),
+        whitelabelId: 0
+      })
+      if (!tokenData?.pricingEngineToken) return null
+      const info = page.productInfo ?? {}
+      const form = new URLSearchParams({
+        n: codaNonce(),
+        'order.data.profile': CODA_PROFILE,
+        'user.userId': String(uid),
+        'user.zoneId': zone,
+        'voucherPricePoint.id': point.pricePointId,
+        'voucherPricePoint.price': String(point.price),
+        'voucherPricePoint.variablePrice': '0',
+        lvtId: String(info.id ?? ''),
+        voucherTypeId: String(info.voucherTypeId ?? ''),
+        voucherTypeName: String(info.voucherTypeName ?? ''),
+        gvtId: String(info.gvtId ?? ''),
+        pcId: point.paymentChannelId,
+        shopLang: 'en_US',
+        pricingEngineToken: tokenData.pricingEngineToken
+      })
+      if (tokenData.dynamicSkuToken) form.set('dynamicSkuToken', tokenData.dynamicSkuToken)
+      if (tokenData.pricePointToken) form.set('pricePointDynamicSkuToken', tokenData.pricePointToken)
+      const payload = form.toString()
+      for (const url of CODA_GLOBAL_INIT_URLS) {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: payload
+        })
+        data = await response.json()
+        if (data?.confirmationFields) return data
+      }
+      if (data && !isCodaTokenError(data)) return data
+    } catch (error) {
+      // coba lagi dengan token baru
+    }
+    if (attempt < CODA_MAX_ATTEMPTS - 1) await sleep(CODA_RETRY_DELAY_MS)
   }
   return data
 }
